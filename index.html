@@ -1,0 +1,1163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Air Drawing — draw in the air using hand gestures and your webcam with MediaPipe Hands." />
+  <title>Air Draw — Gesture Drawing Canvas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <style>
+    /* ═══════════════════════════════════════════════════════
+       RESET & GLOBAL
+       ═══════════════════════════════════════════════════════ */
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --bg: #07090d;
+      --bg-2: #0b1220;
+      --surface: rgba(15, 23, 42, 0.72);
+      --surface-strong: #0f172a;
+      --surface-hover: rgba(30, 41, 59, 0.9);
+      --border: rgba(148, 163, 184, 0.2);
+      --text: #e2e8f0;
+      --text-muted: #94a3b8;
+      --accent: #22d3ee;
+      --accent-2: #34d399;
+      --accent-3: #f59e0b;
+      --accent-glow: rgba(34, 211, 238, 0.35);
+      --danger: #fb7185;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --radius: 12px;
+      --toolbar-h: 62px;
+      --glass: rgba(15, 23, 42, 0.7);
+      --glass-strong: rgba(15, 23, 42, 0.9);
+    }
+
+    body {
+      font-family: 'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      overflow: hidden;
+      height: 100vh;
+      width: 100vw;
+      user-select: none;
+      letter-spacing: 0.2px;
+    }
+
+    @keyframes glowDrift {
+      0%, 100% { transform: translate3d(0, 0, 0); }
+      50% { transform: translate3d(-2%, -1%, 0); }
+    }
+
+    @keyframes statusPulse {
+      0%, 100% { transform: scale(1); box-shadow: 0 0 0 rgba(34, 211, 238, 0); }
+      50% { transform: scale(1.25); box-shadow: 0 0 14px rgba(34, 211, 238, 0.6); }
+    }
+
+    /* ═══════════════════════════════════════════════════════
+       TOOLBAR
+       ═══════════════════════════════════════════════════════ */
+    #toolbar {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      height: var(--toolbar-h);
+      background: linear-gradient(180deg, rgba(8, 12, 20, 0.96) 0%, rgba(10, 15, 24, 0.86) 100%);
+      backdrop-filter: blur(18px) saturate(1.6);
+      -webkit-backdrop-filter: blur(18px) saturate(1.6);
+      border-bottom: 1px solid var(--border);
+      box-shadow: 0 12px 30px rgba(2, 6, 23, 0.55), inset 0 -1px 0 rgba(56, 189, 248, 0.08);
+      display: flex;
+      align-items: center;
+      padding: 0 18px;
+      gap: 14px;
+      z-index: 100;
+      overflow: hidden;
+    }
+
+    #toolbar::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 12%;
+      right: 12%;
+      height: 2px;
+      background: linear-gradient(90deg, rgba(34, 211, 238, 0), rgba(34, 211, 238, 0.9), rgba(52, 211, 153, 0.6), rgba(34, 211, 238, 0));
+      opacity: 0.8;
+    }
+
+    #toolbar::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(600px 60px at 20% 0%, rgba(34, 211, 238, 0.15), transparent 60%);
+      pointer-events: none;
+    }
+
+    #toolbar .logo {
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+      background: linear-gradient(135deg, #22d3ee 0%, #38bdf8 45%, #34d399 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-right: 6px;
+      white-space: nowrap;
+      text-shadow: 0 0 18px rgba(34, 211, 238, 0.35);
+    }
+
+    .divider {
+      width: 1px;
+      height: 28px;
+      background: linear-gradient(180deg, rgba(148, 163, 184, 0), rgba(148, 163, 184, 0.45), rgba(148, 163, 184, 0));
+      flex-shrink: 0;
+    }
+
+    /* ═══════════════════════════════════════════════════════
+       COLOR PALETTE
+       ═══════════════════════════════════════════════════════ */
+    .palette {
+      display: flex;
+      gap: 5px;
+      align-items: center;
+      padding: 4px 6px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.5);
+      box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.08);
+    }
+
+    .color-swatch {
+      width: 22px; height: 22px;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      cursor: pointer;
+      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+      position: relative;
+      flex-shrink: 0;
+      box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.8);
+    }
+    .color-swatch:hover {
+      transform: scale(1.2);
+      box-shadow: 0 0 10px rgba(255,255,255,0.2), 0 0 18px rgba(34, 211, 238, 0.3);
+    }
+    .color-swatch.active {
+      border-color: rgba(226, 232, 240, 0.9);
+      transform: scale(1.15);
+      box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.8), 0 0 12px rgba(34, 211, 238, 0.45);
+    }
+
+    /* ═══════════════════════════════════════════════════════
+       BRUSH SIZE SLIDER
+       ═══════════════════════════════════════════════════════ */
+    .brush-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .brush-group label {
+      font-size: 11px;
+      color: var(--text-muted);
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      white-space: nowrap;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 90px;
+      height: 4px;
+      background: linear-gradient(90deg, rgba(34, 211, 238, 0.9), rgba(52, 211, 153, 0.9));
+      border-radius: 2px;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 14px; height: 14px;
+      background: var(--accent);
+      border-radius: 50%;
+      cursor: pointer;
+      box-shadow: 0 0 8px var(--accent-glow);
+      transition: transform 0.15s;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.2); }
+    input[type="range"]::-moz-range-thumb {
+      width: 14px; height: 14px;
+      background: var(--accent);
+      border-radius: 50%;
+      border: none;
+      cursor: pointer;
+    }
+
+    .size-preview {
+      font-size: 12px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+      min-width: 22px;
+      text-align: center;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: rgba(15, 23, 42, 0.6);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+    }
+
+    /* ═══════════════════════════════════════════════════════
+       TOOLBAR BUTTONS
+       ═══════════════════════════════════════════════════════ */
+    .tb-btn {
+      height: 34px;
+      padding: 0 14px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: linear-gradient(180deg, rgba(15, 23, 42, 0.95), rgba(15, 23, 42, 0.6));
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s, background 0.2s;
+      white-space: nowrap;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 8px 18px rgba(2, 6, 23, 0.35);
+    }
+    .tb-btn:hover {
+      background: linear-gradient(180deg, rgba(15, 23, 42, 0.98), rgba(30, 41, 59, 0.8));
+      border-color: rgba(34, 211, 238, 0.5);
+      box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.2), 0 10px 22px rgba(2, 6, 23, 0.5);
+      transform: translateY(-1px);
+    }
+    .tb-btn.active {
+      background: linear-gradient(135deg, rgba(34, 211, 238, 0.95), rgba(52, 211, 153, 0.9));
+      border-color: rgba(34, 211, 238, 0.8);
+      color: #031017;
+      box-shadow: 0 0 16px rgba(34, 211, 238, 0.6), 0 0 28px rgba(52, 211, 153, 0.3);
+    }
+    .tb-btn.danger { border-color: rgba(251, 113, 133, 0.4); color: var(--danger); }
+    .tb-btn.danger:hover { background: rgba(251, 113, 133, 0.12); }
+
+    .tb-btn svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+    .spacer { flex: 1; }
+
+    /* ═══════════════════════════════════════════════════════
+       STATUS PILL
+       ═══════════════════════════════════════════════════════ */
+    #status {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(2, 6, 23, 0.55);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      white-space: nowrap;
+      transition: all 0.3s;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    }
+    #status .dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      transition: background 0.3s, box-shadow 0.3s;
+    }
+    #status.drawing { color: var(--success); border-color: rgba(52,211,153,0.3); }
+    #status.drawing .dot { background: var(--success); box-shadow: 0 0 8px rgba(52,211,153,0.5); animation: statusPulse 1.2s ease-in-out infinite; }
+    #status.penup { color: var(--warning); border-color: rgba(251,191,36,0.3); }
+    #status.penup .dot { background: var(--warning); box-shadow: 0 0 8px rgba(251,191,36,0.5); animation: statusPulse 1.5s ease-in-out infinite; }
+    #status.nohand { color: var(--text-muted); }
+
+    /* ═══════════════════════════════════════════════════════
+       CANVAS STACK
+       ═══════════════════════════════════════════════════════ */
+    #canvas-container {
+      position: fixed;
+      top: var(--toolbar-h);
+      left: 0; right: 0; bottom: 0;
+      background: radial-gradient(1200px 600px at 70% 10%, rgba(34, 211, 238, 0.08), transparent 65%),
+                  radial-gradient(800px 800px at 10% 80%, rgba(52, 211, 153, 0.08), transparent 60%),
+                  linear-gradient(180deg, var(--bg) 0%, var(--bg-2) 100%);
+      overflow: hidden;
+    }
+
+    #canvas-container::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image: linear-gradient(rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+                        linear-gradient(90deg, rgba(148, 163, 184, 0.08) 1px, transparent 1px);
+      background-size: 42px 42px;
+      opacity: 0.25;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    #canvas-container::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(700px 400px at 15% 20%, rgba(34, 211, 238, 0.2), transparent 60%),
+                  radial-gradient(600px 500px at 85% 80%, rgba(52, 211, 153, 0.16), transparent 65%);
+      opacity: 0.6;
+      pointer-events: none;
+      z-index: 0;
+      animation: glowDrift 18s ease-in-out infinite;
+    }
+
+    #canvas-container canvas, #canvas-container video {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    #webcam {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #videoCanvas {
+      opacity: 0.22;
+      z-index: 1;
+      filter: saturate(1.1) contrast(1.1);
+    }
+
+    #drawCanvas {
+      z-index: 2;
+    }
+
+    #sparkCanvas {
+      z-index: 3;
+      pointer-events: none;
+    }
+
+    #uiCanvas {
+      z-index: 4;
+      pointer-events: none;
+    }
+
+    /* ═══════════════════════════════════════════════════════
+       LOADING OVERLAY
+       ═══════════════════════════════════════════════════════ */
+    #loading-overlay {
+      position: fixed;
+      inset: 0;
+      background: radial-gradient(600px 400px at 50% 40%, rgba(34, 211, 238, 0.12), transparent 70%),
+                  linear-gradient(180deg, #07090d 0%, #0b1220 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+      gap: 20px;
+      transition: opacity 0.6s ease, visibility 0.6s;
+    }
+    #loading-overlay.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+
+    .loader-ring {
+      width: 52px; height: 52px;
+      border: 3px solid rgba(148, 163, 184, 0.25);
+      border-top-color: var(--accent);
+      border-right-color: var(--accent-2);
+      border-radius: 50%;
+      animation: spin 0.9s linear infinite;
+      box-shadow: 0 0 16px rgba(34, 211, 238, 0.3);
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .loader-text {
+      font-size: 14px;
+      color: var(--text);
+      font-weight: 600;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+    }
+    .loader-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      opacity: 0.7;
+    }
+
+    /* ═══════════════════════════════════════════════════════
+       KEYBOARD HINTS
+       ═══════════════════════════════════════════════════════ */
+    #keyboard-hints {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 14px;
+      z-index: 50;
+      opacity: 0.45;
+      transition: opacity 0.3s;
+      padding: 8px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      background: rgba(2, 6, 23, 0.6);
+      backdrop-filter: blur(8px);
+    }
+    #keyboard-hints:hover { opacity: 0.8; }
+    .kbd-hint {
+      font-size: 11px;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      letter-spacing: 0.2px;
+    }
+    .kbd {
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 6px;
+      padding: 2px 7px;
+      font-size: 10px;
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-weight: 600;
+      color: var(--text);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ════════════ Loading Overlay ════════════ -->
+  <div id="loading-overlay">
+    <div class="loader-ring"></div>
+    <div class="loader-text">Initializing Air Draw</div>
+    <div class="loader-sub">Loading MediaPipe Hands &amp; Camera…</div>
+  </div>
+
+  <!-- ════════════ Toolbar ════════════ -->
+  <div id="toolbar">
+    <div class="logo">✦ Air Draw</div>
+    <div class="divider"></div>
+
+    <!-- Color Palette -->
+    <div class="palette" id="palette"></div>
+    <div class="divider"></div>
+
+    <!-- Brush Size -->
+    <div class="brush-group">
+      <label>Size</label>
+      <input type="range" id="brushSize" min="2" max="30" value="5" />
+      <span class="size-preview" id="sizePreview">5</span>
+    </div>
+    <div class="divider"></div>
+
+    <!-- Eraser -->
+    <button class="tb-btn" id="eraserBtn" title="Eraser (E)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M20 20H7L3 16c-.8-.8-.8-2 0-2.8L14.6 1.6c.8-.8 2-.8 2.8 0L21.4 5.6c.8.8.8 2 0 2.8L11 19"/>
+      </svg>
+      Eraser
+    </button>
+
+    <!-- Undo -->
+    <button class="tb-btn" id="undoBtn" title="Undo (Ctrl+Z)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="1 4 1 10 7 10"/><path d="M3.5 15a9 9 0 1 0 2.1-6.5L1 10"/>
+      </svg>
+      Undo
+    </button>
+
+    <!-- Clear -->
+    <button class="tb-btn danger" id="clearBtn" title="Clear All (X)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+      </svg>
+      Clear
+    </button>
+
+    <div class="spacer"></div>
+
+    <!-- Save -->
+    <button class="tb-btn" id="saveBtn" title="Save PNG (Ctrl+S)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+      </svg>
+      Save
+    </button>
+
+    <!-- Status Pill -->
+    <div id="status" class="nohand">
+      <span class="dot"></span>
+      <span id="statusText">No Hand</span>
+    </div>
+  </div>
+
+  <!-- ════════════ Canvas Stack ════════════ -->
+  <div id="canvas-container">
+    <video id="webcam" autoplay playsinline></video>
+    <canvas id="videoCanvas"></canvas>
+    <canvas id="drawCanvas"></canvas>
+    <canvas id="sparkCanvas"></canvas>
+    <canvas id="uiCanvas"></canvas>
+  </div>
+
+  <!-- ════════════ Keyboard Hints ════════════ -->
+  <div id="keyboard-hints">
+    <span class="kbd-hint"><span class="kbd">E</span> Eraser</span>
+    <span class="kbd-hint"><span class="kbd">Ctrl+Z</span> Undo</span>
+    <span class="kbd-hint"><span class="kbd">X</span> Clear</span>
+    <span class="kbd-hint"><span class="kbd">Ctrl+S</span> Save</span>
+  </div>
+
+  <!-- ════════════ MediaPipe CDN ════════════ -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+  <script>
+  (() => {
+    "use strict";
+
+    /* ═══════════════════════════════════════════════════════
+       CONSTANTS
+       ═══════════════════════════════════════════════════════ */
+    const COLORS = [
+      { name: "White",   hex: "#ffffff" },
+      { name: "Red",     hex: "#f87171" },
+      { name: "Orange",  hex: "#fb923c" },
+      { name: "Yellow",  hex: "#fbbf24" },
+      { name: "Green",   hex: "#34d399" },
+      { name: "Cyan",    hex: "#22d3ee" },
+      { name: "Purple",  hex: "#a78bfa" },
+      { name: "Pink",    hex: "#f472b6" },
+      { name: "Gray",    hex: "#3f3f46" },
+    ];
+
+    const HAND_CONNECTIONS = [
+      // Thumb
+      [0,1],[1,2],[2,3],[3,4],
+      // Index
+      [5,6],[6,7],[7,8],
+      // Middle
+      [9,10],[10,11],[11,12],
+      // Ring
+      [13,14],[14,15],[15,16],
+      // Pinky
+      [17,18],[18,19],[19,20],
+      // Palm
+      [0,5],[5,9],[9,13],[13,17],[0,17],
+    ];
+
+    const PINCH_THRESHOLD   = 0.07;
+    const FINGER_UP_OFFSET  = 0.03;
+    const SMOOTH_WINDOW     = 3;
+    const MAX_HISTORY       = 50;
+    const MAX_PARTICLES     = 600;
+    const SPARK_GRAVITY     = 0.18;
+    const SPARK_DRAG        = 0.97;
+
+    const ICE_SPARK_COLORS = [
+      { hex: "#ffffff", weight: 4 },
+      { hex: "#cce8ff", weight: 3 },
+      { hex: "#a8d8ff", weight: 2 },
+      { hex: "#80ffee", weight: 2 },
+      { hex: "#ff80ff", weight: 2 },
+      { hex: "#ffe680", weight: 2 },
+      { hex: "#80ffaa", weight: 1 },
+      { hex: "#ff9966", weight: 1 },
+      { hex: "#cc99ff", weight: 1 },
+      { hex: "#ffffff", weight: 3 },
+    ];
+
+    const ICE_SPARK_WEIGHTED = [];
+    ICE_SPARK_COLORS.forEach((c) => {
+      for (let i = 0; i < c.weight; i++) ICE_SPARK_WEIGHTED.push(c.hex);
+    });
+
+    /* ═══════════════════════════════════════════════════════
+       DOM REFERENCES
+       ═══════════════════════════════════════════════════════ */
+    const video       = document.getElementById("webcam");
+    const videoC      = document.getElementById("videoCanvas");
+    const drawC       = document.getElementById("drawCanvas");
+    const sparkC      = document.getElementById("sparkCanvas");
+    const uiC         = document.getElementById("uiCanvas");
+    const videoCtx    = videoC.getContext("2d");
+    const drawCtx     = drawC.getContext("2d");
+    const sparkCtx    = sparkC.getContext("2d");
+    const uiCtx       = uiC.getContext("2d");
+    const statusEl    = document.getElementById("status");
+    const statusTxt   = document.getElementById("statusText");
+    const sizeInput   = document.getElementById("brushSize");
+    const sizePreview = document.getElementById("sizePreview");
+    const eraserBtn   = document.getElementById("eraserBtn");
+    const undoBtn     = document.getElementById("undoBtn");
+    const clearBtn    = document.getElementById("clearBtn");
+    const saveBtn     = document.getElementById("saveBtn");
+    const paletteEl   = document.getElementById("palette");
+    const loadingEl   = document.getElementById("loading-overlay");
+
+    /* ═══════════════════════════════════════════════════════
+       APPLICATION STATE
+       ═══════════════════════════════════════════════════════ */
+    let currentColor      = COLORS[0].hex;
+    let brushSize         = 5;
+    let eraserOn          = false;
+    let prevX = null, prevY = null;
+    let strokeHistory     = [];     // ImageData snapshots for undo
+    let smoothBuffer      = [];     // moving-average ring buffer
+    let cursorState       = "none"; // "draw" | "pinch" | "none"
+    let isCurrentlyDrawing = false;
+    let particles         = [];
+    let lastSparkX        = null;
+    let lastSparkY        = null;
+    let cursorPulseFrame  = 0;
+
+    /* ═══════════════════════════════════════════════════════
+       BUILD COLOR PALETTE
+       ═══════════════════════════════════════════════════════ */
+    COLORS.forEach((c, i) => {
+      const el = document.createElement("div");
+      el.className = "color-swatch" + (i === 0 ? " active" : "");
+      el.style.background = c.hex;
+      el.title = c.name;
+      el.dataset.color = c.hex;
+      el.addEventListener("click", () => {
+        document.querySelectorAll(".color-swatch").forEach(s => s.classList.remove("active"));
+        el.classList.add("active");
+        currentColor = c.hex;
+        if (eraserOn) toggleEraser();
+      });
+      paletteEl.appendChild(el);
+    });
+
+    /* ═══════════════════════════════════════════════════════
+       BRUSH SIZE
+       ═══════════════════════════════════════════════════════ */
+    sizeInput.addEventListener("input", () => {
+      brushSize = parseInt(sizeInput.value, 10);
+      sizePreview.textContent = brushSize;
+    });
+
+    /* ═══════════════════════════════════════════════════════
+       ERASER TOGGLE
+       ═══════════════════════════════════════════════════════ */
+    function toggleEraser() {
+      eraserOn = !eraserOn;
+      eraserBtn.classList.toggle("active", eraserOn);
+    }
+    eraserBtn.addEventListener("click", toggleEraser);
+
+    /* ═══════════════════════════════════════════════════════
+       CLEAR CANVAS
+       ═══════════════════════════════════════════════════════ */
+    function clearCanvas() {
+      saveSnapshot();
+      drawCtx.clearRect(0, 0, drawC.width, drawC.height);
+    }
+    clearBtn.addEventListener("click", clearCanvas);
+
+    /* ═══════════════════════════════════════════════════════
+       UNDO
+       ═══════════════════════════════════════════════════════ */
+    function undo() {
+      if (strokeHistory.length === 0) return;
+      const snap = strokeHistory.pop();
+      drawCtx.clearRect(0, 0, drawC.width, drawC.height);
+      drawCtx.putImageData(snap, 0, 0);
+    }
+    undoBtn.addEventListener("click", undo);
+
+    /* ═══════════════════════════════════════════════════════
+       SAVE AS PNG
+       ═══════════════════════════════════════════════════════ */
+    function savePNG() {
+      const tmp = document.createElement("canvas");
+      tmp.width = drawC.width;
+      tmp.height = drawC.height;
+      const ctx = tmp.getContext("2d");
+      ctx.fillStyle = "#0d0d0f";
+      ctx.fillRect(0, 0, tmp.width, tmp.height);
+      ctx.drawImage(drawC, 0, 0);
+      const a = document.createElement("a");
+      a.download = "air-draw-" + Date.now() + ".png";
+      a.href = tmp.toDataURL("image/png");
+      a.click();
+    }
+    saveBtn.addEventListener("click", savePNG);
+
+    /* ═══════════════════════════════════════════════════════
+       KEYBOARD SHORTCUTS
+       ═══════════════════════════════════════════════════════ */
+    document.addEventListener("keydown", (e) => {
+      if (e.key.toLowerCase() === "e" && !e.ctrlKey && !e.metaKey) toggleEraser();
+      if (e.key.toLowerCase() === "x" && !e.ctrlKey && !e.metaKey) clearCanvas();
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); savePNG(); }
+    });
+
+    /* ═══════════════════════════════════════════════════════
+       CANVAS SIZING
+       ═══════════════════════════════════════════════════════ */
+    let savedImageData = null;
+
+    function resizeCanvases() {
+      const w = window.innerWidth;
+      const h = window.innerHeight - 62; // toolbar height
+
+      // Save current drawing before resize
+      if (drawC.width > 0 && drawC.height > 0) {
+        savedImageData = drawCtx.getImageData(0, 0, drawC.width, drawC.height);
+      }
+
+      [videoC, drawC, sparkC, uiC].forEach(c => {
+        c.width = w;
+        c.height = h;
+      });
+
+      // Restore drawing after resize
+      if (savedImageData) {
+        drawCtx.putImageData(savedImageData, 0, 0);
+        savedImageData = null;
+      }
+    }
+    window.addEventListener("resize", resizeCanvases);
+    resizeCanvases();
+    requestAnimationFrame(updateParticles);
+
+    /* ═══════════════════════════════════════════════════════
+       SNAPSHOT FOR UNDO
+       ═══════════════════════════════════════════════════════ */
+    function saveSnapshot() {
+      strokeHistory.push(drawCtx.getImageData(0, 0, drawC.width, drawC.height));
+      if (strokeHistory.length > MAX_HISTORY) strokeHistory.shift();
+    }
+
+    /* ═══════════════════════════════════════════════════════
+       STROKE SMOOTHING (moving average)
+       ═══════════════════════════════════════════════════════ */
+    function smoothPoint(x, y) {
+      smoothBuffer.push({ x, y });
+      if (smoothBuffer.length > SMOOTH_WINDOW) smoothBuffer.shift();
+      let sx = 0, sy = 0;
+      for (const p of smoothBuffer) { sx += p.x; sy += p.y; }
+      return { x: sx / smoothBuffer.length, y: sy / smoothBuffer.length };
+    }
+
+    /* ═══════════════════════════════════════════════════════
+       ICE SCRATCH SPARKS
+       ═══════════════════════════════════════════════════════ */
+    function rand(min, max) {
+      return Math.random() * (max - min) + min;
+    }
+
+    function randInt(min, max) {
+      return Math.floor(rand(min, max + 1));
+    }
+
+    function pickSparkColor() {
+      return ICE_SPARK_WEIGHTED[Math.floor(Math.random() * ICE_SPARK_WEIGHTED.length)];
+    }
+
+    function addParticle(p) {
+      particles.push(p);
+      if (particles.length > MAX_PARTICLES) {
+        particles.splice(0, particles.length - MAX_PARTICLES);
+      }
+    }
+
+    function emitScratchSparks(x, y, dx, dy) {
+      if (eraserOn || Math.hypot(dx, dy) <= 2) return;
+      const base = Math.atan2(dy, dx) + Math.PI;
+      const count = randInt(8, 14);
+
+      for (let i = 0; i < count; i++) {
+        const angle = base + rand(-0.9, 0.9);
+        const speed = rand(3, 11);
+        const life = randInt(18, 38);
+        const size = rand(1.5, 4.5);
+        const color = pickSparkColor();
+        const shard = Math.random() < 0.2;
+
+        addParticle({
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          life,
+          ttl: life,
+          size,
+          color,
+          shard,
+          lineWidth: rand(1, 1.5),
+        });
+      }
+    }
+
+    function emitScratchBurst(x, y) {
+      if (eraserOn) return;
+      const count = randInt(30, 45);
+
+      for (let i = 0; i < count; i++) {
+        const angle = rand(0, Math.PI * 2);
+        const speed = rand(4, 16);
+        const life = randInt(18, 38);
+        const size = rand(1.5, 4.5);
+        const color = pickSparkColor();
+        const shard = Math.random() < 0.2;
+
+        addParticle({
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          life,
+          ttl: life,
+          size,
+          color,
+          shard,
+          lineWidth: rand(1, 1.5),
+        });
+      }
+    }
+
+    function updateParticles() {
+      const w = sparkC.width;
+      const h = sparkC.height;
+      sparkCtx.clearRect(0, 0, w, h);
+
+      if (particles.length > 0) {
+        const alive = [];
+
+        for (const p of particles) {
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vy += SPARK_GRAVITY;
+          p.vx *= SPARK_DRAG;
+          p.vy *= SPARK_DRAG;
+          p.life -= 1;
+
+          if (p.life <= 0) continue;
+
+          const alpha = p.life / p.ttl;
+          const radius = Math.max(0.3, p.size * alpha);
+
+          sparkCtx.globalAlpha = alpha;
+          sparkCtx.shadowBlur = 6;
+          sparkCtx.shadowColor = p.color;
+
+          if (p.shard) {
+            sparkCtx.strokeStyle = p.color;
+            sparkCtx.lineWidth = p.lineWidth;
+            sparkCtx.beginPath();
+            sparkCtx.moveTo(p.x, p.y);
+            sparkCtx.lineTo(p.x - p.vx * 1.8, p.y - p.vy * 1.8);
+            sparkCtx.stroke();
+          } else {
+            sparkCtx.fillStyle = p.color;
+            sparkCtx.beginPath();
+            sparkCtx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+            sparkCtx.fill();
+          }
+
+          alive.push(p);
+        }
+
+        particles = alive;
+      }
+
+      sparkCtx.globalAlpha = 1;
+      sparkCtx.shadowBlur = 0;
+      requestAnimationFrame(updateParticles);
+    }
+
+    /* ═══════════════════════════════════════════════════════
+       STATUS INDICATOR
+       ═══════════════════════════════════════════════════════ */
+    function setStatus(cls, text) {
+      statusEl.className = cls;
+      statusTxt.textContent = text;
+    }
+
+    /* ═══════════════════════════════════════════════════════
+       DRAW HAND SKELETON OVERLAY
+       ═══════════════════════════════════════════════════════ */
+    function drawSkeleton(landmarks, ctx, w, h) {
+      ctx.save();
+
+      // Connections
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = "rgba(167, 139, 250, 0.3)";
+      ctx.lineCap = "round";
+      for (const [a, b] of HAND_CONNECTIONS) {
+        const ax = (1 - landmarks[a].x) * w;
+        const ay = landmarks[a].y * h;
+        const bx = (1 - landmarks[b].x) * w;
+        const by = landmarks[b].y * h;
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(bx, by);
+        ctx.stroke();
+      }
+
+      // Landmark dots
+      for (let i = 0; i < landmarks.length; i++) {
+        const lx = (1 - landmarks[i].x) * w;
+        const ly = landmarks[i].y * h;
+        const isSpecial = (i === 4 || i === 8); // thumb & index tip
+        ctx.beginPath();
+        ctx.arc(lx, ly, isSpecial ? 5 : 3, 0, Math.PI * 2);
+        ctx.fillStyle = isSpecial
+          ? "rgba(167, 139, 250, 0.7)"
+          : "rgba(167, 139, 250, 0.45)";
+        ctx.fill();
+        if (isSpecial) {
+          ctx.strokeStyle = "rgba(167, 139, 250, 0.4)";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+      }
+
+      ctx.restore();
+    }
+
+    /* ═══════════════════════════════════════════════════════
+       ANIMATED CURSOR RING
+       ═══════════════════════════════════════════════════════ */
+    function drawCursorRing(ctx, x, y, state, size) {
+      const base = size / 2 + 6;
+
+      ctx.save();
+      ctx.shadowBlur = 8;
+      ctx.shadowColor = "#a8d8ff";
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.5;
+
+      ctx.beginPath();
+      ctx.arc(x, y, base, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (state === "draw") {
+        cursorPulseFrame = (cursorPulseFrame + 1) % 20;
+        const t = cursorPulseFrame / 20;
+        ctx.globalAlpha = 1 - t;
+        ctx.beginPath();
+        ctx.arc(x, y, base + t * 12, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      } else {
+        cursorPulseFrame = 0;
+      }
+
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(x, y, 2, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    /* ═══════════════════════════════════════════════════════
+       PINCH LINE INDICATOR
+       ═══════════════════════════════════════════════════════ */
+    function drawPinchLine(ctx, lm, w, h) {
+      const tip   = lm[8];
+      const thumb = lm[4];
+      const tx = (1 - tip.x) * w,   ty = tip.y * h;
+      const thx = (1 - thumb.x) * w, thy = thumb.y * h;
+
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = "rgba(251, 191, 36, 0.5)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(thx, thy);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    /* ═══════════════════════════════════════════════════════
+       MEDIAPIPE HANDS INIT
+       ═══════════════════════════════════════════════════════ */
+    const hands = new Hands({
+      locateFile: (file) =>
+        `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${file}`,
+    });
+
+    hands.setOptions({
+      maxNumHands: 1,
+      modelComplexity: 1,
+      minDetectionConfidence: 0.7,
+      minTrackingConfidence: 0.6,
+    });
+
+    hands.onResults(onResults);
+
+    /* ═══════════════════════════════════════════════════════
+       RESULTS CALLBACK — CORE GESTURE LOGIC
+       ═══════════════════════════════════════════════════════ */
+    function onResults(results) {
+      const w = uiC.width;
+      const h = uiC.height;
+
+      /* ── Video feed (mirrored) ── */
+      videoCtx.save();
+      videoCtx.clearRect(0, 0, w, h);
+      videoCtx.translate(w, 0);
+      videoCtx.scale(-1, 1);
+      videoCtx.drawImage(results.image, 0, 0, w, h);
+      videoCtx.restore();
+
+      /* ── Clear UI overlay ── */
+      uiCtx.clearRect(0, 0, w, h);
+
+      /* ── Hand detected? ── */
+      if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+        const lm = results.multiHandLandmarks[0];
+
+        const tip   = lm[8];   // Index fingertip
+        const dip   = lm[6];   // Index DIP (second joint from tip)
+        const thumb = lm[4];   // Thumb tip
+
+        // Mirror X coordinate
+        const cx = (1 - tip.x) * w;
+        const cy = tip.y * h;
+
+        // ── Gesture detection ──
+        const pinchDist  = Math.hypot(tip.x - thumb.x, tip.y - thumb.y);
+        const isPinching = pinchDist < PINCH_THRESHOLD;
+        const fingerUp   = tip.y < dip.y - FINGER_UP_OFFSET;
+        const shouldDraw = fingerUp && !isPinching;
+
+        // ── Draw hand skeleton ──
+        drawSkeleton(lm, uiCtx, w, h);
+
+        if (shouldDraw) {
+          /* ─────── DRAWING MODE ─────── */
+          cursorState = "draw";
+          setStatus("drawing", "Drawing");
+
+          // Save canvas state at the start of each new stroke
+          if (!isCurrentlyDrawing) {
+            saveSnapshot();
+            isCurrentlyDrawing = true;
+            emitScratchBurst(cx, cy);
+            lastSparkX = cx;
+            lastSparkY = cy;
+          }
+
+          // Smooth the point
+          const sm = smoothPoint(cx, cy);
+
+          const dx = lastSparkX !== null ? cx - lastSparkX : 0;
+          const dy = lastSparkY !== null ? cy - lastSparkY : 0;
+          emitScratchSparks(cx, cy, dx, dy);
+          lastSparkX = cx;
+          lastSparkY = cy;
+
+          // Draw the line segment
+          drawCtx.save();
+          drawCtx.globalCompositeOperation = eraserOn
+            ? "destination-out"
+            : "source-over";
+          drawCtx.strokeStyle = currentColor;
+          drawCtx.lineWidth   = brushSize;
+          drawCtx.lineCap     = "round";
+          drawCtx.lineJoin    = "round";
+          drawCtx.shadowBlur  = eraserOn ? 0 : 12;
+          drawCtx.shadowColor = eraserOn ? "transparent" : currentColor;
+
+          if (prevX !== null && prevY !== null) {
+            drawCtx.beginPath();
+            drawCtx.moveTo(prevX, prevY);
+            drawCtx.lineTo(sm.x, sm.y);
+            drawCtx.stroke();
+          }
+          drawCtx.restore();
+
+          prevX = sm.x;
+          prevY = sm.y;
+
+        } else {
+          /* ─────── PEN UP ─────── */
+          prevX = null;
+          prevY = null;
+          smoothBuffer = [];
+          isCurrentlyDrawing = false;
+          lastSparkX = null;
+          lastSparkY = null;
+          cursorState = isPinching ? "pinch" : "none";
+          setStatus("penup", isPinching ? "Pinched — Pen Up" : "Pen Up");
+
+          // Draw pinch line indicator
+          if (isPinching) {
+            drawPinchLine(uiCtx, lm, w, h);
+          }
+        }
+
+        // ── Cursor ring ──
+        drawCursorRing(uiCtx, cx, cy, cursorState, brushSize);
+
+      } else {
+        /* ─────── NO HAND ─────── */
+        prevX = null;
+        prevY = null;
+        smoothBuffer = [];
+        isCurrentlyDrawing = false;
+        lastSparkX = null;
+        lastSparkY = null;
+        cursorPulseFrame = 0;
+        cursorState = "none";
+        setStatus("nohand", "No Hand");
+      }
+    }
+
+    /* ═══════════════════════════════════════════════════════
+       CAMERA INIT
+       ═══════════════════════════════════════════════════════ */
+    async function init() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            width:  { ideal: 1280 },
+            height: { ideal: 720 },
+            facingMode: "user",
+          },
+        });
+        video.srcObject = stream;
+        await video.play();
+
+        const camera = new Camera(video, {
+          onFrame: async () => {
+            await hands.send({ image: video });
+          },
+          width: 1280,
+          height: 720,
+        });
+        await camera.start();
+
+        // Dismiss loading overlay after a moment
+        setTimeout(() => loadingEl.classList.add("hidden"), 800);
+
+      } catch (err) {
+        console.error("Camera init failed:", err);
+        const lt = loadingEl.querySelector(".loader-text");
+        const ls = loadingEl.querySelector(".loader-sub");
+        const lr = loadingEl.querySelector(".loader-ring");
+        lt.textContent = "Camera Access Required";
+        ls.textContent = "Please allow camera access and refresh the page.";
+        lr.style.borderTopColor = "var(--danger)";
+        lr.style.animationDuration = "2s";
+      }
+    }
+
+    init();
+  })();
+  </script>
+</body>
+</html>
